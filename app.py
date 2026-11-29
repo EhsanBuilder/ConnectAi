@@ -1,35 +1,27 @@
-import streamlit as st
-import database
-import ai
-import api_client
-import logger
-import streamlit as st
 import base64
-from google_auth import create_google_flow
-from calendar_service import create_calendar_event
-import random
 import json
 import os
-import time
+import random
 import re
-from urllib.parse import urlencode
+import time
 from datetime import date, datetime, timedelta
+from urllib.parse import urlencode
+
+import requests
+import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image, ImageDraw, ImageOps
-import requests
-import finance_queries
 from st_keyup import st_keyup
 
-
-
-
-
-
-
-
-
-
-
+import ai  # noqa: F401
+import api_client
+import database
+import finance_queries
+import logger
+from calendar_service import create_calendar_event
+from google_auth import create_google_flow
+from language import configure_language, t, tf
+from translate import nt, ntf
 
 
 # =========================================================
@@ -41,22 +33,18 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SESSION_FILE = os.path.join(BASE_DIR, "session.json")
 GOOGLE_STATE_FILE = os.path.join(BASE_DIR, "google_oauth_state.json")
 CSS_FILE = os.path.join(BASE_DIR, "mobile.css")
-IRAN_FLAG_FILE = os.path.join(
-    BASE_DIR,
-    "assets",
-    "iran_lion_sun.webp"
-)
+IRAN_FLAG_FILE = os.path.join(BASE_DIR, "assets", "iran_lion_sun.webp")
+AVATAR_DIR = os.path.join(BASE_DIR, "avatars")
+
+APP_VERSION = "0.1.1"
 
 st.set_page_config(
     page_title="ConnectAI",
     page_icon=None,
-    layout="wide"
+    layout="wide",
 )
-# =========================================================
-# LOADING SCREEN
-# =========================================================
 
-
+os.makedirs(AVATAR_DIR, exist_ok=True)
 
 
 # =========================================================
@@ -81,17 +69,10 @@ if os.path.exists(CSS_FILE):
         with open(CSS_FILE, "r", encoding="utf-8") as file:
             st.markdown(
                 f"<style>{file.read()}</style>",
-                unsafe_allow_html=True
+                unsafe_allow_html=True,
             )
     except Exception as e:
         logger.log_error(f"Failed to load CSS: {e}")
-
-
-# =========================================================
-# DATABASE
-# =========================================================
-
-database.init_db()
 
 
 # =========================================================
@@ -100,24 +81,11 @@ database.init_db()
 
 def save_session(user):
     try:
-        with open(
-            SESSION_FILE,
-            "w",
-            encoding="utf-8"
-        ) as file:
-            json.dump(
-                user,
-                file,
-                ensure_ascii=False,
-                indent=4
-            )
-
+        with open(SESSION_FILE, "w", encoding="utf-8") as file:
+            json.dump(user, file, ensure_ascii=False, indent=4)
         return True
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to save session: {e}"
-        )
+        logger.log_error(f"Failed to save session: {e}")
         return False
 
 
@@ -126,30 +94,19 @@ def load_session():
         return None
 
     try:
-        with open(
-            SESSION_FILE,
-            "r",
-            encoding="utf-8"
-        ) as file:
+        with open(SESSION_FILE, "r", encoding="utf-8") as file:
             return json.load(file)
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to load session: {e}"
-        )
+        logger.log_error(f"Failed to load session: {e}")
         return None
 
-        safe_log("خروج از حساب")
-        clear_session()
+
 def clear_session():
     try:
         if os.path.exists(SESSION_FILE):
             os.remove(SESSION_FILE)
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to clear session: {e}"
-        )
+        logger.log_error(f"Failed to clear session: {e}")
 
 
 # =========================================================
@@ -161,28 +118,22 @@ def save_google_state(state, code_verifier=None):
         data = {
             "state": state,
             "code_verifier": code_verifier,
-            "created_at": time.time()
+            "created_at": time.time(),
         }
-
-        with open(
-            GOOGLE_STATE_FILE,
-            "w",
-            encoding="utf-8"
-        ) as file:
-            json.dump(
-                data,
-                file,
-                ensure_ascii=False,
-                indent=4
-            )
-
+        with open(GOOGLE_STATE_FILE, "w", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=False, indent=4)
         return True
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to save Google OAuth state: {e}"
-        )
+        logger.log_error(f"Failed to save Google OAuth state: {e}")
         return False
+
+
+def clear_google_state():
+    try:
+        if os.path.exists(GOOGLE_STATE_FILE):
+            os.remove(GOOGLE_STATE_FILE)
+    except Exception as e:
+        logger.log_error(f"Failed to clear Google OAuth state: {e}")
 
 
 def load_google_state():
@@ -190,40 +141,20 @@ def load_google_state():
         return None
 
     try:
-        with open(
-            GOOGLE_STATE_FILE,
-            "r",
-            encoding="utf-8"
-        ) as file:
+        with open(GOOGLE_STATE_FILE, "r", encoding="utf-8") as file:
             data = json.load(file)
 
-        created_at = data.get("created_at", 0)
-
-        if time.time() - created_at > 600:
+        if time.time() - data.get("created_at", 0) > 600:
             clear_google_state()
             return None
 
         return {
             "state": data.get("state"),
-            "code_verifier": data.get("code_verifier")
+            "code_verifier": data.get("code_verifier"),
         }
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to load Google OAuth state: {e}"
-        )
+        logger.log_error(f"Failed to load Google OAuth state: {e}")
         return None
-
-
-def clear_google_state():
-    try:
-        if os.path.exists(GOOGLE_STATE_FILE):
-            os.remove(GOOGLE_STATE_FILE)
-
-    except Exception as e:
-        logger.log_error(
-            f"Failed to clear Google OAuth state: {e}"
-        )
 
 
 # =========================================================
@@ -256,13 +187,9 @@ DEFAULTS = {
     "calendar_form_open": False,
     "contact_selected_message": None,
     "greeting_seed": None,
-        "greeting_seed": None,
     "deleting_contact_id": None,
-    "greeting_seed": None,
-    "deleting_contact_id": None
+    "finance_action": "report",
 }
-
-
 
 for key, value in DEFAULTS.items():
     if key not in st.session_state:
@@ -284,20 +211,12 @@ def load_iran_flag():
 
     try:
         return Image.open(IRAN_FLAG_FILE)
-
     except Exception as e:
-        logger.log_error(
-            f"Failed to load Iran flag: {e}"
-        )
+        logger.log_error(f"Failed to load Iran flag: {e}")
         return None
 
 
 language = st.session_state.language
-
-
-# =========================================================
-# LANGUAGE SELECTOR
-# =========================================================
 
 language_col = st.columns([8, 2])[1]
 
@@ -305,88 +224,69 @@ with language_col:
 
     if language == "🇮🇷 فارسی":
 
-        flag_col, menu_col = st.columns(
-            [1, 5],
-            vertical_alignment="center"
-        )
+        flag_col, menu_col = st.columns([1, 5], vertical_alignment="center")
 
         with flag_col:
             iran_flag = load_iran_flag()
-
             if iran_flag:
-                st.image(
-                    iran_flag,
-                    width=38
-                )
+                st.image(iran_flag, width=38)
 
         with menu_col:
-            with st.popover(
-                "فارسی ▾",
-                use_container_width=True
-            ):
-
+            with st.popover("فارسی ▾", use_container_width=True):
                 st.markdown("### 🌐 زبان")
                 st.caption("انتخاب زبان")
 
                 if st.button(
                     "🇺🇸 English",
                     use_container_width=True,
-                    key="language_en_fa"
+                    key="language_en_fa",
                 ):
                     set_language("🇺🇸 English")
 
                 if st.button(
                     "🇪🇸 Español",
                     use_container_width=True,
-                    key="language_es_fa"
+                    key="language_es_fa",
                 ):
                     set_language("🇪🇸 Español")
 
     elif language == "🇺🇸 English":
 
-        with st.popover(
-            "🇺🇸 English ▾",
-            use_container_width=True
-        ):
-
+        with st.popover("🇺🇸 English ▾", use_container_width=True):
             st.markdown("### 🌐 Language")
             st.caption("Choose your language")
 
             if st.button(
                 "فارسی",
                 use_container_width=True,
-                key="language_fa_en"
+                key="language_fa_en",
             ):
                 set_language("🇮🇷 فارسی")
 
             if st.button(
                 "🇪🇸 Español",
                 use_container_width=True,
-                key="language_es_en"
+                key="language_es_en",
             ):
                 set_language("🇪🇸 Español")
 
     else:
 
-        with st.popover(
-            "🇪🇸 Español ▾",
-            use_container_width=True
-        ):
-
+        with st.popover("🇪🇸 Español ▾", use_container_width=True):
             st.markdown("### 🌐 Idioma")
             st.caption("Elige tu idioma")
 
             if st.button(
                 "فارسی",
                 use_container_width=True,
-                key="language_fa_es"
+                key="language_fa_es",
             ):
                 set_language("🇮🇷 فارسی")
 
             if st.button(
                 "🇺🇸 English",
                 use_container_width=True,
-                key="language_en_es"
+                key="language_en_es",
             ):
                 set_language("🇺🇸 English")
 
@@ -398,24 +298,12 @@ elif language == "🇺🇸 English":
 else:
     current_language = "es"
 
-
-# =========================================================
-# TRANSLATION
-# =========================================================
-from localization.language import configure_language, t, tf
-
 configure_language(current_language)
 
-AVATAR_DIR = os.path.join(
-    BASE_DIR,
-    "avatars"
-)
 
-os.makedirs(
-    AVATAR_DIR,
-    exist_ok=True
-)
-
+# =========================================================
+# HELPERS
+# =========================================================
 
 def enable_enter_to_next():
     components.html(
@@ -464,9 +352,7 @@ def load_svg_icon(path, size=20):
     with open(path, "r", encoding="utf-8") as file:
         svg = file.read()
 
-    encoded = base64.b64encode(
-        svg.encode("utf-8")
-    ).decode("utf-8")
+    encoded = base64.b64encode(svg.encode("utf-8")).decode("utf-8")
 
     return f"""
         <img
@@ -476,6 +362,8 @@ def load_svg_icon(path, size=20):
             style="vertical-align: middle;"
         />
     """
+
+
 # =========================================================
 # GREETING
 # =========================================================
@@ -565,15 +453,14 @@ def get_time_period(hour):
 def get_greeting(user, lang):
     period = get_time_period(datetime.now().hour)
 
-    # نام کوچک کاربر (اگر نام وجود نداشت یا فقط نام پیش‌فرض گوگل بود، بدون نام)
+    # نام کوچک کاربر (اگر نبود یا "Google User" بود، بدون نام)
     name = ""
     if user:
         full_name = (user.get("name") or "").strip()
         if full_name and full_name != "Google User":
             name = full_name.split()[0]
 
-    # یک عدد تصادفی فقط یک‌بار در هر ورود ساخته می‌شود
-    # تا با هر کلیک روی برنامه، جمله عوض نشود
+    # عدد تصادفی فقط یک‌بار در هر ورود ساخته می‌شود
     if st.session_state.get("greeting_seed") is None:
         st.session_state.greeting_seed = random.randint(0, 9999)
 
@@ -583,50 +470,37 @@ def get_greeting(user, lang):
     if name:
         return template.format(name=name)
 
-    # حالت بدون نام: جای نام را همراه با ویرگول کنارش حذف می‌کنیم
     for part in ("، {name}", ", {name}", " {name}"):
         template = template.replace(part, "")
 
     return template.replace("{name}", "")
+
+
 # =========================================================
 # AVATAR
 # =========================================================
-def save_avatar(user_id, uploaded_file):
 
+def save_avatar(user_id, uploaded_file):
     if uploaded_file is None:
         return ""
 
     try:
-
         file_extension = uploaded_file.name.split(".")[-1]
-
         file_path = os.path.join(
             AVATAR_DIR,
-            f"user_{user_id}.{file_extension}"
+            f"user_{user_id}.{file_extension}",
         )
 
-        with open(
-            file_path,
-            "wb"
-        ) as file:
-
-            file.write(
-                uploaded_file.getbuffer()
-            )
+        with open(file_path, "wb") as file:
+            file.write(uploaded_file.getbuffer())
 
         return file_path
-
-
     except Exception as e:
-
-        logger.log_error(
-            f"Avatar save error: {e}"
-        )
-
+        logger.log_error(f"Avatar save error: {e}")
         return ""
 
+
 def show_avatar(user, size=60):
-    import random
     import hashlib
 
     avatar = user.get("avatar", "") if user else ""
@@ -639,24 +513,13 @@ def show_avatar(user, size=60):
         except Exception as e:
             logger.log_error(f"Failed to load avatar: {e}")
 
-    name = (
-        user.get("name", "").strip()
-        if user else ""
-    )
+    name = user.get("name", "").strip() if user else ""
     initial = name[0].upper() if name else "?"
 
-    colors = [
-        "#667eea",  # بنفش
-        "#e74c3c",  # قرمز
-        "#27ae60",  # سبز
-        "#f39c12",  # نارنجی
-        "#e84393",  # صورتی
-    ]
+    colors = ["#667eea", "#e74c3c", "#27ae60", "#f39c12", "#e84393"]
 
     user_id = str(user.get("id", name)) if user else "guest"
-    color_index = int(
-        hashlib.md5(user_id.encode()).hexdigest(), 16
-    ) % len(colors)
+    color_index = int(hashlib.md5(user_id.encode()).hexdigest(), 16) % len(colors)
     color = colors[color_index]
 
     st.markdown(
@@ -676,9 +539,8 @@ def show_avatar(user, size=60):
             {initial}
         </div>
         """,
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
-
 
 
 # =========================================================
@@ -686,22 +548,11 @@ def show_avatar(user, size=60):
 # =========================================================
 
 def register_user(name, email, password):
-
     try:
-
-        result = api_client.register(
-            name,
-            email,
-            password
-        )
+        result = api_client.register(name, email, password)
 
         if result.get("status") != "success":
-            st.error(
-                result.get(
-                    "message",
-                    t("registration_failed")
-                )
-            )
+            st.error(result.get("message", t("registration_failed")))
             return
 
         user_data = result.get("user")
@@ -711,41 +562,27 @@ def register_user(name, email, password):
             return
 
         user_id = user_data["id"]
+        workspace_id = database.get_or_create_default_workspace(user_id)
 
-        workspace_id = (
-            database.get_or_create_default_workspace(
-                user_id
-            )
-        )
-
-        user = {
+        new_user = {
             "id": user_id,
             "name": name.strip(),
             "email": email.strip().lower(),
-            "plan": "free"
+            "plan": "free",
         }
 
         st.session_state.logged_in = True
-        st.session_state.user = user
+        st.session_state.user = new_user
         st.session_state.workspace_id = workspace_id
 
-        save_session(user)
+        save_session(new_user)
 
         st.success(t("register_success"))
         st.rerun()
 
     except Exception as e:
-
-        logger.log_error(
-            f"Registration error: {e}"
-        )
-
-        st.error(
-            tf(
-                "registration_error",
-                error=e
-            )
-        )
+        logger.log_error(f"Registration error: {e}")
+        st.error(tf("registration_error", error=e))
 
 
 # =========================================================
@@ -764,22 +601,16 @@ def handle_google_callback():
         return
 
     saved_state = st.session_state.get("google_state")
-    saved_code_verifier = (
-        st.session_state.get("google_code_verifier")
-    )
+    saved_code_verifier = st.session_state.get("google_code_verifier")
 
     saved_data = load_google_state()
-    print("GOOGLE STATE FILE:")
-    print(saved_data)
-    if saved_data:
 
+    if saved_data:
         if not saved_state:
             saved_state = saved_data.get("state")
 
         if not saved_code_verifier:
-            saved_code_verifier = saved_data.get(
-                "code_verifier"
-            )
+            saved_code_verifier = saved_data.get("code_verifier")
 
     if not saved_state:
         st.error(t("google_state_not_found"))
@@ -800,23 +631,15 @@ def handle_google_callback():
         return
 
     try:
-
         flow = create_google_flow()
         flow.code_verifier = saved_code_verifier
 
         authorization_response = (
             "http://localhost:8501/?"
-            + urlencode(
-                {
-                    "code": code,
-                    "state": state
-                }
-            )
+            + urlencode({"code": code, "state": state})
         )
 
-        flow.fetch_token(
-            authorization_response=authorization_response
-        )
+        flow.fetch_token(authorization_response=authorization_response)
 
         credentials = flow.credentials
 
@@ -828,10 +651,8 @@ def handle_google_callback():
 
         response = requests.get(
             "https://www.googleapis.com/oauth2/v2/userinfo",
-            headers={
-                "Authorization": f"Bearer {credentials.token}"
-            },
-            timeout=10
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            timeout=10,
         )
 
         if response.status_code != 200:
@@ -847,7 +668,6 @@ def handle_google_callback():
             or google_user.get("given_name")
             or "Google User"
         )
-
         google_email = google_user.get("email")
 
         if not google_email:
@@ -856,18 +676,10 @@ def handle_google_callback():
             st.query_params.clear()
             return
 
-        result = api_client.google_login(
-            google_name,
-            google_email
-        )
+        result = api_client.google_login(google_name, google_email)
 
         if result.get("status") != "success":
-            st.error(
-                result.get(
-                    "message",
-                    t("google_login_failed")
-                )
-            )
+            st.error(result.get("message", t("google_login_failed")))
             clear_google_state()
             st.query_params.clear()
             return
@@ -883,10 +695,8 @@ def handle_google_callback():
         workspace_id = result.get("workspace_id")
 
         if not workspace_id:
-            workspace_id = (
-                database.get_or_create_default_workspace(
-                    google_user_data["id"]
-                )
+            workspace_id = database.get_or_create_default_workspace(
+                google_user_data["id"]
             )
 
         credentials_saved = database.save_google_credentials(
@@ -897,7 +707,7 @@ def handle_google_callback():
             token_uri=credentials.token_uri,
             client_id=credentials.client_id,
             client_secret=credentials.client_secret,
-            scopes=credentials.scopes or []
+            scopes=credentials.scopes or [],
         )
 
         if not credentials_saved:
@@ -923,28 +733,12 @@ def handle_google_callback():
         st.rerun()
 
     except Exception as e:
-
-        logger.log_error(
-            f"Google OAuth error: {e}"
-        )
-
+        logger.log_error(f"Google OAuth error: {e}")
         clear_google_state()
+        st.error(tf("google_connection_error", error=e))
 
-        st.error(
-            tf(
-                "google_connection_error",
-                error=e
-            )
-        )
-
-
-# =========================================================
-# GOOGLE CALLBACK
-# =========================================================
 
 handle_google_callback()
-
-
 
 
 # =========================================================
@@ -956,12 +750,11 @@ if not st.session_state.logged_in:
     tab_login, tab_register = st.tabs(
         [
             t("login").replace("🔐 ", ""),
-            t("register").replace("📝 ", "")
+            t("register").replace("📝 ", ""),
         ]
     )
 
-
-    # LOGIN TAB
+    # ---------------- LOGIN TAB ----------------
     with tab_login:
         st.markdown(
             f"""
@@ -971,43 +764,30 @@ if not st.session_state.logged_in:
                 </span>
             </div>
             """,
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
-
-
-
-        login_email = st.text_input(
-            t("email"),
-            key="login_email"
-        )
+        login_email = st.text_input(t("email"), key="login_email")
 
         login_password = st.text_input(
             t("password"),
             type="password",
-            key="login_password"
+            key="login_password",
         )
 
         if st.button(
             t("login").replace("🔐 ", ""),
             use_container_width=True,
-            key="normal_login_button"
+            key="normal_login_button",
         ):
-
             try:
-                result = api_client.login(
-                    login_email,
-                    login_password
-                )
+                result = api_client.login(login_email, login_password)
 
                 if result.get("status") == "success":
-
                     logged_user = result["user"]
 
-                    workspace_id = (
-                        database.get_or_create_default_workspace(
-                            logged_user["id"]
-                        )
+                    workspace_id = database.get_or_create_default_workspace(
+                        logged_user["id"]
                     )
 
                     st.session_state.logged_in = True
@@ -1018,11 +798,8 @@ if not st.session_state.logged_in:
 
                     st.success(t("login_success"))
                     st.rerun()
-
                 else:
-                    st.error(
-                        result.get("message", t("login_error"))
-                    )
+                    st.error(result.get("message", t("login_error")))
 
             except Exception as e:
                 logger.log_error(f"Login error: {e}")
@@ -1031,27 +808,21 @@ if not st.session_state.logged_in:
         if st.button(
             t("google_login"),
             use_container_width=True,
-            key="google_login_button"
+            key="google_login_button",
         ):
-
             try:
                 flow = create_google_flow()
 
-                authorization_url, state = (
-                    flow.authorization_url(
-                        access_type="offline",
-                        include_granted_scopes="true",
-                        prompt="consent"
-                    )
+                authorization_url, state = flow.authorization_url(
+                    access_type="offline",
+                    include_granted_scopes="true",
+                    prompt="consent",
                 )
 
-                code_verifier = getattr(
-                    flow, "code_verifier", None
-                )
+                code_verifier = getattr(flow, "code_verifier", None)
 
                 if not code_verifier:
                     st.error(t("google_security_failed"))
-
                 else:
                     st.session_state.google_state = state
                     st.session_state.google_code_verifier = code_verifier
@@ -1060,18 +831,16 @@ if not st.session_state.logged_in:
                         st.link_button(
                             t("continue_google"),
                             authorization_url,
-                            use_container_width=True
+                            use_container_width=True,
                         )
                     else:
                         st.error(t("google_security_save_failed"))
 
             except Exception as e:
-                logger.log_error(
-                    f"Google authorization error: {e}"
-                )
+                logger.log_error(f"Google authorization error: {e}")
                 st.error(tf("google_login_error", error=e))
 
-    # REGISTER TAB
+    # ---------------- REGISTER TAB ----------------
     with tab_register:
 
         st.title(t("register"))
@@ -1080,131 +849,45 @@ if not st.session_state.logged_in:
             f'<div style="display:flex;align-items:center;gap:8px;">'
             f'{load_svg_icon(os.path.join(BASE_DIR, "icons", "user.svg"), 20)}'
             f'<span>{t("name")}</span></div>',
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
         reg_name = st.text_input(
             t("name"),
             label_visibility="collapsed",
-            key="reg_name"
+            key="reg_name",
         )
 
         st.markdown(
             f'<div style="display:flex;align-items:center;gap:8px;">'
             f'<span>✉️</span><span>{t("email")}</span></div>',
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
         reg_email = st.text_input(
             t("email"),
             label_visibility="collapsed",
-            key="reg_email"
+            key="reg_email",
         )
 
         reg_password = st.text_input(
             t("password"),
             type="password",
-            key="reg_password"
+            key="reg_password",
         )
 
         reg_confirm = st.text_input(
             t("confirm_password"),
             type="password",
-            key="reg_confirm"
+            key="reg_confirm",
         )
 
-        terms = st.checkbox(
-            t("terms"),
-            key="terms_checkbox"
-        )
+        terms = st.checkbox(t("terms"), key="terms_checkbox")
 
         if st.button(
             t("register").replace("📝 ", ""),
             use_container_width=True,
-            key="register_button"
-        ):
-
-            if not reg_name.strip():
-                st.warning(t("name_required"))
-
-            elif not reg_email.strip():
-                st.warning(t("email_required"))
-
-            elif not reg_password:
-                st.warning(t("password_required"))
-
-            elif reg_password != reg_confirm:
-                st.error(t("passwords_mismatch"))
-
-            elif not terms:
-                st.warning(t("terms_required"))
-
-            else:
-                register_user(
-                    reg_name,
-                    reg_email,
-                    reg_password
-                )
-
-    st.stop()
-
-
-
-
-
-
-
-    with tab_register:
-        st.title(t("register"))
-
-        # Name field
-        st.markdown(
-            f'<div style="display:flex;align-items:center;gap:8px;">'
-            f'{load_svg_icon(os.path.join(BASE_DIR, "icons", "log-in.svg"), 20)}'
-            f'<span>{t("name")}</span></div>',
-            unsafe_allow_html=True
-        )
-
-        reg_name = st.text_input(
-            t("name"),
-            label_visibility="collapsed",
-            key="reg_name"
-        )
-
-        # Email field
-        st.markdown(
-            f'<div style="display:flex;align-items:center;gap:8px;">'
-            f'<span>✉️</span><span>{t("email")}</span></div>',
-            unsafe_allow_html=True
-        )
-
-        reg_email = st.text_input(
-            t("email"),
-            label_visibility="collapsed",
-            key="reg_email"
-        )
-
-        reg_password = st.text_input(
-            t("password"),
-            type="password",
-            key="reg_password"
-        )
-
-        reg_confirm = st.text_input(
-            t("confirm_password"),
-            type="password",
-            key="reg_confirm"
-        )
-
-        terms = st.checkbox(
-            t("terms"),
-            key="terms_checkbox"
-        )
-
-        if st.button(
-            t("register"),
-            use_container_width=True,
-            key="register_button"
+            key="register_button",
         ):
             if not reg_name.strip():
                 st.warning(t("name_required"))
@@ -1217,21 +900,13 @@ if not st.session_state.logged_in:
             elif not terms:
                 st.warning(t("terms_required"))
             else:
-                register_user(
-                    reg_name,
-                    reg_email,
-                    reg_password
-                )
+                register_user(reg_name, reg_email, reg_password)
 
     st.stop()
+
 
 # =========================================================
 # CURRENT USER
-# =========================================================
-
-# =========================================================
-# SESSION / CURRENT USER
-# Replace the corresponding section in app.py with this block.
 # =========================================================
 
 user = st.session_state.user
@@ -1252,14 +927,8 @@ def safe_log(action, details=""):
     except Exception as e:
         logger.log_error(f"Activity log error: {e}")
 
-# =========================================================
-# INTERNAL WORKSPACE
-# =========================================================
 
 if not st.session_state.workspace_id and user:
-    print("CURRENT USER:", user)
-    print("USER ID:", user["id"])
-
     st.session_state.workspace_id = database.get_or_create_default_workspace(
         user["id"]
     )
@@ -1284,7 +953,6 @@ with st.sidebar:
         ("activity", "nav_activity", ":material/calendar_month:"),
         ("finance", "nav_finance", ":material/account_balance_wallet:"),
         ("settings", "nav_settings", ":material/settings:"),
-
     ]
 
     for page_name, button_key, icon_name in menu_items:
@@ -1332,10 +1000,16 @@ st.caption(t("subtitle"))
 
 
 # =========================================================
-# DASHBOARD
+# PAGES
 # =========================================================
 
-if st.session_state.page == "dashboard":
+page = st.session_state.page
+
+# ---------------------------------------------------------
+# DASHBOARD
+# ---------------------------------------------------------
+
+if page == "dashboard":
     st.subheader(get_greeting(user, current_language))
 
     stats = database.get_dashboard_stats(
@@ -1362,20 +1036,13 @@ if st.session_state.page == "dashboard":
 
         st.divider()
 
-    # Dashboard statistics
     c1, c2, c3, c4, c5 = st.columns(5)
 
     with c1:
-        st.metric(
-            f":material/groups: {t('total_contacts')}",
-            stats["total"],
-        )
+        st.metric(f":material/groups: {t('total_contacts')}", stats["total"])
 
     with c2:
-        st.metric(
-            f":material/star: {t('vip')}",
-            stats["vip"],
-        )
+        st.metric(f":material/star: {t('vip')}", stats["vip"])
 
     with c3:
         st.metric(
@@ -1384,24 +1051,14 @@ if st.session_state.page == "dashboard":
         )
 
     with c4:
-        st.metric(
-            f":material/calendar_month: {t('today')}",
-            stats["today"],
-        )
+        st.metric(f":material/calendar_month: {t('today')}", stats["today"])
 
     with c5:
-        st.metric(
-            f":material/warning: {t('overdue')}",
-            stats["late"],
-        )
+        st.metric(f":material/warning: {t('overdue')}", stats["late"])
 
     st.divider()
     st.subheader(t("today_suggestions"))
 
-    contacts = database.get_contacts(
-        user["id"],
-        st.session_state.workspace_id,
-    )
     today = date.today()
     followups = []
 
@@ -1425,9 +1082,7 @@ if st.session_state.page == "dashboard":
         for contact in followups[:5]:
             with st.container(border=True):
                 st.write(f"👤 **{contact['name']}**")
-                st.caption(
-                    f"📅 {t('followup')}: {contact['followup']}"
-                )
+                st.caption(f"📅 {t('followup')}: {contact['followup']}")
 
                 if st.button(
                     t("view_contact"),
@@ -1462,18 +1117,17 @@ if st.session_state.page == "dashboard":
                     st.rerun()
 
 
-# =========================================================
+# ---------------------------------------------------------
 # CONTACTS
-# =========================================================
+# ---------------------------------------------------------
 
-
-elif st.session_state.page == "contacts":
+elif page == "contacts":
     st.header(t("contacts"))
-    st.caption("مخاطبین خود را جستجو و مدیریت کنید.")
+    st.caption(nt("contacts_subtitle"))
 
     search = st_keyup(
-        "🔎 جستجوی مخاطب",
-        placeholder="نام، شماره یا ایمیل...",
+        nt("search_contact"),
+        placeholder=nt("search_placeholder"),
         debounce=300,
         key="contact_search",
     )
@@ -1484,11 +1138,11 @@ elif st.session_state.page == "contacts":
         search=(search or "").strip(),
     )
 
-    st.caption(f"تعداد مخاطبین: {len(contacts)}")
+    st.caption(ntf("contacts_count", count=len(contacts)))
     st.divider()
 
     if not contacts:
-        st.info("هنوز مخاطبی پیدا نشد.")
+        st.info(nt("no_contacts_found"))
     else:
         for contact in contacts:
             with st.container(border=True):
@@ -1506,9 +1160,9 @@ elif st.session_state.page == "contacts":
 
                 with col2:
                     if contact["contact_type"] == "work":
-                        st.caption("💼 کاری")
+                        st.caption(nt("type_work"))
                     else:
-                        st.caption("👤 شخصی")
+                        st.caption(nt("type_personal"))
 
                     budget = contact["budget"]
                     if budget:
@@ -1516,10 +1170,12 @@ elif st.session_state.page == "contacts":
                             budget = f"{int(budget):,}"
                         except (ValueError, TypeError):
                             pass
-                        st.write(f"💰 بودجه: {budget}")
+                        st.write(ntf("budget_line", budget=budget))
 
                     if contact["followup"]:
-                        st.write(f"📅 پیگیری: {contact['followup']}")
+                        st.write(
+                            ntf("followup_line", date=contact["followup"])
+                        )
 
                     if contact["note"]:
                         st.write(f"📝 {contact['note']}")
@@ -1536,6 +1192,17 @@ elif st.session_state.page == "contacts":
                         st.session_state.calendar_form_open = False
                         st.rerun()
 
+                with btn2:
+                    if st.button(
+                        t("new_meeting"),
+                        use_container_width=True,
+                        key=f"meeting_{contact['id']}",
+                    ):
+                        st.session_state.calendar_contact_id = contact["id"]
+                        st.session_state.calendar_form_open = True
+                        st.session_state.editing_contact_id = None
+                        st.rerun()
+
                 with btn3:
                     if st.button(
                         t("delete"),
@@ -1549,14 +1216,14 @@ elif st.session_state.page == "contacts":
 
                 if st.session_state.deleting_contact_id == contact["id"]:
                     st.warning(
-                        f"مخاطب «{contact['name']}» حذف شود؟"
+                        ntf("confirm_delete", name=contact["name"])
                     )
 
                     yes_col, no_col = st.columns(2)
 
                     with yes_col:
                         if st.button(
-                            "بله، حذف کن",
+                            nt("yes_delete"),
                             type="primary",
                             use_container_width=True,
                             key=f"confirm_delete_{contact['id']}",
@@ -1567,25 +1234,10 @@ elif st.session_state.page == "contacts":
                                 st.session_state.workspace_id,
                             )
 
-                            database.log_activity(
-                                user["id"],
-                                st.session_state.workspace_id,
-                                "مخاطب حذف شد",
-                                contact["name"],
-                            )
+                            safe_log("مخاطب حذف شد", contact["name"])
 
                             st.session_state.deleting_contact_id = None
                             st.rerun()
-
-                    with no_col:
-                        if st.button(
-                            "لغو",
-                            use_container_width=True,
-                            key=f"cancel_delete_{contact['id']}",
-                        ):
-                            st.session_state.deleting_contact_id = None
-                            st.rerun()
-
 
                     with no_col:
                         if st.button(
@@ -1595,137 +1247,217 @@ elif st.session_state.page == "contacts":
                         ):
                             st.session_state.deleting_contact_id = None
                             st.rerun()
-                with btn2:
-                    if st.button(
-                        t("new_meeting"),
+
+    # ---------------- CREATE MEETING FORM ----------------
+    if st.session_state.get("calendar_form_open", False):
+
+        meeting_contact_id = st.session_state.get("calendar_contact_id")
+
+        if meeting_contact_id:
+            meeting_contact = database.get_contact(
+                meeting_contact_id,
+                user["id"],
+                st.session_state.workspace_id,
+            )
+
+            if meeting_contact:
+                st.divider()
+                st.subheader(tf("meeting_for", name=meeting_contact["name"]))
+
+                with st.form("create_meeting_form"):
+
+                    meeting_title = st.text_input(
+                        t("meeting_title"),
+                        value=tf(
+                            "meeting_default_title",
+                            name=meeting_contact["name"],
+                        ),
+                    )
+
+                    meeting_date = st.date_input(
+                        t("meeting_date"),
+                        value=date.today() + timedelta(days=1),
+                    )
+
+                    mcol1, mcol2 = st.columns(2)
+
+                    with mcol1:
+                        start_time = st.time_input(
+                            t("start_time"),
+                            value=datetime.now().replace(
+                                hour=10, minute=0, second=0
+                            ).time(),
+                        )
+
+                    with mcol2:
+                        end_time = st.time_input(
+                            t("end_time"),
+                            value=datetime.now().replace(
+                                hour=11, minute=0, second=0
+                            ).time(),
+                        )
+
+                    meeting_description = st.text_area(
+                        t("description"),
+                        value=tf(
+                            "meeting_default_description",
+                            name=meeting_contact["name"],
+                        ),
+                    )
+
+                    meeting_submitted = st.form_submit_button(
+                        t("create_meeting"),
                         use_container_width=True,
-                        key=f"meeting_{contact['id']}",
-                    ):
-                        st.session_state.calendar_contact_id = contact["id"]
-                        st.session_state.calendar_form_open = True
-                        st.session_state.editing_contact_id = None
-                        st.rerun()
+                    )
 
+                if meeting_submitted:
 
-# =========================================================
-# CREATE MEETING FORM
-# =========================================================
+                    if end_time <= start_time:
+                        st.error(t("end_time_error"))
+                    else:
+                        start_datetime = datetime.combine(
+                            meeting_date, start_time
+                        ).isoformat()
 
-if st.session_state.get("calendar_form_open", False):
+                        end_datetime = datetime.combine(
+                            meeting_date, end_time
+                        ).isoformat()
 
-    meeting_contact_id = st.session_state.get("calendar_contact_id")
+                        result = create_calendar_event(
+                            user_id=user["id"],
+                            workspace_id=st.session_state.workspace_id,
+                            title=meeting_title,
+                            start_datetime=start_datetime,
+                            end_datetime=end_datetime,
+                            description=meeting_description,
+                        )
 
-    if meeting_contact_id:
-        meeting_contact = database.get_contact(
-            meeting_contact_id,
+                        if result["success"]:
+                            safe_log(
+                                "جلسه ساخته شد",
+                                f"{meeting_title} - {meeting_contact['name']}",
+                            )
+                            st.success(nt("meeting_created"))
+
+                            if result.get("event_link"):
+                                st.markdown(
+                                    f"[{nt('view_meeting')}]({result['event_link']})"
+                                )
+
+                            st.session_state.calendar_form_open = False
+                            st.session_state.calendar_contact_id = None
+                            st.rerun()
+                        else:
+                            st.error(result["message"])
+
+    # ---------------- EDIT CONTACT ----------------
+    if st.session_state.editing_contact_id:
+        contact = database.get_contact(
+            st.session_state.editing_contact_id,
             user["id"],
             st.session_state.workspace_id,
         )
 
-        if meeting_contact:
+        if contact:
+            contact = dict(contact)
+
             st.divider()
-            st.subheader(
-                tf("meeting_for", name=meeting_contact["name"])
+            st.subheader(tf("edit_contact", name=contact["name"]))
+
+            edit_name = st.text_input(
+                t("name"),
+                value=contact.get("name", ""),
+                key="edit_name",
+            )
+            edit_email = st.text_input(
+                t("email"),
+                value=contact.get("email", ""),
+                key="edit_email",
+            )
+            edit_phone = st.text_input(
+                t("phone"),
+                value=contact.get("phone", ""),
+                key="edit_phone",
+            )
+            edit_note = st.text_area(
+                t("note"),
+                value=contact.get("note", ""),
+                key="edit_note",
+            )
+            edit_budget = st.text_input(
+                t("budget"),
+                value=str(contact.get("budget") or ""),
+                key="edit_budget",
+            )
+            edit_followup = st.date_input(
+                t("followup"),
+                value=(
+                    date.fromisoformat(contact["followup"])
+                    if contact.get("followup")
+                    else date.today()
+                ),
+                key="edit_followup",
+            )
+            edit_type = st.selectbox(
+                t("contact_type"),
+                [t("personal"), t("work")],
+                index=1 if contact.get("contact_type") == "work" else 0,
+                key="edit_contact_type",
+            )
+            database_type = "work" if edit_type == t("work") else "personal"
+
+            edit_vip = st.checkbox(
+                t("vip"),
+                value=bool(contact.get("vip")),
+                key="edit_vip",
             )
 
-            with st.form("create_meeting_form"):
+            ecol1, ecol2 = st.columns(2)
 
-                meeting_title = st.text_input(
-                    t("meeting_title"),
-                    value=tf(
-                        "meeting_default_title",
-                        name=meeting_contact["name"]
-                    ),
-                )
-
-                meeting_date = st.date_input(
-                    t("meeting_date"),
-                    value=date.today() + timedelta(days=1),
-                )
-
-                col1, col2 = st.columns(2)
-
-                with col1:
-                    start_time = st.time_input(
-                        t("start_time"),
-                        value=datetime.now().replace(
-                            hour=10, minute=0, second=0
-                        ).time(),
-                    )
-
-                with col2:
-                    end_time = st.time_input(
-                        t("end_time"),
-                        value=datetime.now().replace(
-                            hour=11, minute=0, second=0
-                        ).time(),
-                    )
-
-                meeting_description = st.text_area(
-                    t("description"),
-                    value=tf(
-                        "meeting_default_description",
-                        name=meeting_contact["name"]
-                    ),
-                )
-
-                submitted = st.form_submit_button(
-                    t("create_meeting"),
+            with ecol1:
+                if st.button(
+                    t("save_changes"),
                     use_container_width=True,
-                )
-
-            if submitted:
-
-                if end_time <= start_time:
-                    st.error(t("end_time_error"))
-
-                else:
-                    start_datetime = datetime.combine(
-                        meeting_date,
-                        start_time
-                    ).isoformat()
-
-                    end_datetime = datetime.combine(
-                        meeting_date,
-                        end_time
-                    ).isoformat()
-
-                    result = create_calendar_event(
-                        user_id=user["id"],
-                        workspace_id=st.session_state.workspace_id,
-                        title=meeting_title,
-                        start_datetime=start_datetime,
-                        end_datetime=end_datetime,
-                        description=meeting_description
-                    )
-
-                    if result["success"]:
-                        safe_log(
-                            "جلسه ساخته شد",
-                            f"{meeting_title} - {meeting_contact['name']}",
+                    key="save_edit_contact",
+                ):
+                    try:
+                        database.update_contact(
+                            contact_id=contact["id"],
+                            user_id=user["id"],
+                            name=edit_name,
+                            email=edit_email,
+                            phone=edit_phone,
+                            note=edit_note,
+                            followup=edit_followup.isoformat(),
+                            budget=edit_budget,
+                            contact_type=database_type,
+                            vip=1 if edit_vip else 0,
+                            workspace_id=st.session_state.workspace_id,
                         )
-                        st.success("جلسه با موفقیت ساخته شد!")
-
-                        if result.get("event_link"):
-                            st.markdown(
-                                f"[مشاهده جلسه در Google Calendar]({result['event_link']})"
-                            )
-
-                        st.session_state.calendar_form_open = False
-                        st.session_state.calendar_contact_id = None
-
+                        safe_log("مخاطب ویرایش شد", edit_name)
+                        st.success(t("contact_updated"))
+                        st.session_state.editing_contact_id = None
                         st.rerun()
+                    except Exception as e:
+                        logger.log_error(f"Update contact error: {e}")
+                        st.error(tf("edit_failed", error=e))
 
-                    else:
-                        st.error(result["message"])
+            with ecol2:
+                if st.button(
+                    t("cancel"),
+                    use_container_width=True,
+                    key="cancel_edit_contact",
+                ):
+                    st.session_state.editing_contact_id = None
+                    st.rerun()
 
-# =========================================================
+
+# ---------------------------------------------------------
 # ADD CONTACT
-# =========================================================
+# ---------------------------------------------------------
 
-elif st.session_state.page == "add_contact":
+elif page == "add_contact":
     st.header(t("add_contact"))
-
 
     with st.form("add_contact_form", clear_on_submit=True):
         new_name = st.text_input(t("name"))
@@ -1767,25 +1499,22 @@ elif st.session_state.page == "add_contact":
                     vip=1 if new_vip else 0,
                     workspace_id=st.session_state.workspace_id,
                 )
-                database.log_activity(
-                    user["id"],
-                    st.session_state.workspace_id,
-                    "مخاطب اضافه شد",
-                    new_name.strip(),
-                )
+                safe_log("مخاطب اضافه شد", new_name.strip())
                 st.session_state.contact_added_ok = True
                 st.rerun()
             except Exception as e:
                 logger.log_error(f"Add contact error: {e}")
                 st.error(tf("add_contact_failed", error=e))
+
     if st.session_state.pop("contact_added_ok", False):
-        st.success("کاربر با موفقیت اضافه شد!")
+        st.success(nt("contact_added"))
 
-# =========================================================
+
+# ---------------------------------------------------------
 # ACTIVITY
-# =========================================================
+# ---------------------------------------------------------
 
-elif st.session_state.page == "activity":
+elif page == "activity":
     st.header(t("activity"))
 
     try:
@@ -1813,30 +1542,30 @@ elif st.session_state.page == "activity":
                             shown = raw
                         st.caption(f"🕒 {shown}")
 
-
-
-
-# =========================================================
-# FINANCE
-# =========================================================
     except Exception as e:
         logger.log_error(f"Activity page error: {e}")
         st.error(tf("activity_error", error=e))
-elif st.session_state.page == "finance":
+
+
+# ---------------------------------------------------------
+# FINANCE
+# ---------------------------------------------------------
+
+elif page == "finance":
     st.header(t("finance"))
 
-    col1, col2, col3 = st.columns(3)
+    fcol1, fcol2, fcol3 = st.columns(3)
 
-    with col1:
-        if st.button("ثبت درآمد", use_container_width=True):
+    with fcol1:
+        if st.button(nt("add_income"), use_container_width=True):
             st.session_state.finance_action = "income"
 
-    with col2:
-        if st.button("ثبت هزینه", use_container_width=True):
+    with fcol2:
+        if st.button(nt("add_expense"), use_container_width=True):
             st.session_state.finance_action = "expense"
 
-    with col3:
-        if st.button("گزارش مالی", use_container_width=True):
+    with fcol3:
+        if st.button(nt("finance_report"), use_container_width=True):
             st.session_state.finance_action = "report"
 
     action = st.session_state.get("finance_action", "report")
@@ -1844,25 +1573,31 @@ elif st.session_state.page == "finance":
     # ---------- فرم ثبت درآمد / هزینه ----------
     if action in ("income", "expense"):
         is_income = action == "income"
-        label = "درآمد" if is_income else "هزینه"
+        label = nt("income") if is_income else nt("expense")
 
-        st.subheader(f"ثبت {label}")
+        st.subheader(ntf("register_label", label=label))
 
         with st.form(f"{action}_form"):
-            amount = st.number_input(f"مبلغ {label}", min_value=0, step=1000)
-            title = st.text_input(f"عنوان {label}")
-            category = st.text_input("دسته‌بندی")
-            transaction_date = st.date_input("تاریخ")
-            description = st.text_area("توضیحات (اختیاری)")
-            submit = st.form_submit_button(f"ثبت {label}")
+            amount = st.number_input(
+                ntf("amount_label", label=label),
+                min_value=0,
+                step=1000,
+            )
+            title = st.text_input(ntf("title_label", label=label))
+            category = st.text_input(nt("category"))
+            transaction_date = st.date_input(nt("date"))
+            description = st.text_area(nt("description_optional"))
+            submit = st.form_submit_button(
+                ntf("register_label", label=label)
+            )
 
         if submit:
             if not title.strip():
-                st.warning("عنوان را وارد کن.")
+                st.warning(nt("title_required"))
             elif not category.strip():
-                st.warning("دسته‌بندی را وارد کن.")
+                st.warning(nt("category_required"))
             elif amount <= 0:
-                st.warning("مبلغ باید بیشتر از صفر باشد.")
+                st.warning(nt("amount_positive"))
             else:
                 try:
                     category_id = finance_queries.get_or_create_finance_category(
@@ -1887,68 +1622,32 @@ elif st.session_state.page == "finance":
                         f"{title.strip()} - {int(amount):,}",
                     )
 
-                    st.success(f"{label} با موفقیت ثبت شد")
+                    st.success(ntf("saved_ok", label=label))
 
                 except Exception as e:
                     logger.log_error(f"Finance save error: {e}")
-                    st.error(f"ثبت ناموفق بود: {e}")
+                    st.error(ntf("save_failed", error=e))
 
     # ---------- گزارش مالی ----------
     elif action == "report":
-        st.subheader("گزارش مالی")
+        st.subheader(nt("finance_report"))
 
         summary = finance_queries.get_finance_summary(
-            user["id"], st.session_state.workspace_id
+            user["id"],
+            st.session_state.workspace_id,
         )
 
-        c1, c2, c3 = st.columns(3)
-        c1.metric("جمع درآمد", f"{summary['income']:,}")
-        c2.metric("جمع هزینه", f"{summary['expense']:,}")
-        c3.metric("سود", f"{summary['profit']:,}")
+        r1, r2, r3 = st.columns(3)
+        r1.metric(nt("total_income"), f"{summary['income']:,}")
+        r2.metric(nt("total_expense"), f"{summary['expense']:,}")
+        r3.metric(nt("profit"), f"{summary['profit']:,}")
 
 
-
-
-def get_or_create_finance_category(workspace_id, name, category_type="income"):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    try:
-        cursor.execute(
-            """
-            SELECT id FROM finance_categories
-            WHERE workspace_id = ?
-            AND name = ?
-            AND category_type = ?
-            """,
-            (workspace_id, name.strip(), category_type)
-        )
-
-        category = cursor.fetchone()
-
-        if category:
-            return category["id"]
-
-        cursor.execute(
-            """
-            INSERT INTO finance_categories
-            (workspace_id, name, category_type, created_at)
-            VALUES (?, ?, ?, ?)
-            """,
-            (workspace_id, name.strip(), category_type, now())
-        )
-
-        conn.commit()
-        return cursor.lastrowid
-
-    finally:
-        conn.close()
-
-# =========================================================
+# ---------------------------------------------------------
 # SETTINGS
-# =========================================================
+# ---------------------------------------------------------
 
-if st.session_state.page == "settings":
+elif page == "settings":
     st.header(t("profile"))
 
     col1, col2 = st.columns([1, 3])
@@ -1957,7 +1656,7 @@ if st.session_state.page == "settings":
         show_avatar(user, 100)
 
         uploaded_avatar = st.file_uploader(
-            "تغییر تصویر پروفایل",
+            nt("change_avatar"),
             type=["png", "jpg", "jpeg"],
         )
 
@@ -1965,21 +1664,21 @@ if st.session_state.page == "settings":
             avatar_id = f"{uploaded_avatar.name}-{uploaded_avatar.size}"
 
             if st.session_state.get("last_avatar") != avatar_id:
-                avatar_dir = os.path.join(BASE_DIR, "avatars")
-                os.makedirs(avatar_dir, exist_ok=True)
-                avatar_path = os.path.join(avatar_dir, f"user_{user['id']}.png")
+                avatar_path = os.path.join(AVATAR_DIR, f"user_{user['id']}.png")
 
                 image = Image.open(uploaded_avatar)
                 image = ImageOps.exif_transpose(image).convert("RGBA")
-SIZE = 512
 
-image = ImageOps.fit(image, (SIZE, SIZE), Image.LANCZOS)
+                SIZE = 512
+                image = ImageOps.fit(image, (SIZE, SIZE), Image.LANCZOS)
 
-# دایره رو ۴ برابر بزرگ‌تر میکشیم و کوچیک میکنیم تا لبه‌ش صاف بشه
-mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
-ImageDraw.Draw(mask).ellipse((0, 0, SIZE * 4, SIZE * 4), fill=255)
-mask = mask.resize((SIZE, SIZE), Image.LANCZOS)
-image.putalpha(mask)
+                # دایره رو ۴ برابر بزرگ‌تر می‌کشیم و کوچیک می‌کنیم تا لبه‌ش صاف بشه
+                mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
+                ImageDraw.Draw(mask).ellipse(
+                    (0, 0, SIZE * 4, SIZE * 4), fill=255
+                )
+                mask = mask.resize((SIZE, SIZE), Image.LANCZOS)
+                image.putalpha(mask)
 
                 image.save(avatar_path)
 
@@ -1991,126 +1690,11 @@ image.putalpha(mask)
                 st.session_state.last_avatar = avatar_id
                 st.rerun()
 
-
-
-
     with col2:
         st.subheader(t("account_info"))
         st.write(f"**{t('name')}:** {user.get('name', '')}")
         st.write(f"**{t('email')}:** {user.get('email', '')}")
         st.write(f"**{t('plan')}:** {user.get('plan', 'free')}")
-# =========================================================
-# EDIT CONTACT
-# =========================================================
-
-if (
-    st.session_state.page == "contacts"
-    and st.session_state.editing_contact_id
-):
-    contact = database.get_contact(
-        st.session_state.editing_contact_id,
-        user["id"],
-        st.session_state.workspace_id,
-    )
-
-    if contact:
-        contact = dict(contact)  # تغییر ۱
-
-        st.divider()
-        st.subheader(tf("edit_contact", name=contact["name"]))
-
-        edit_name = st.text_input(
-            t("name"),
-            value=contact.get("name", ""),
-            key="edit_name",
-        )
-        edit_email = st.text_input(
-            t("email"),
-            value=contact.get("email", ""),
-            key="edit_email",
-        )
-        edit_phone = st.text_input(
-            t("phone"),
-            value=contact.get("phone", ""),
-            key="edit_phone",
-        )
-        edit_note = st.text_area(
-            t("note"),
-            value=contact.get("note", ""),
-            key="edit_note",
-        )
-        edit_budget = st.text_input(
-            t("budget"),
-            value=str(contact.get("budget") or ""),  # تغییر ۲
-            key="edit_budget",
-        )
-        edit_followup = st.date_input(
-            t("followup"),
-            value=(
-                date.fromisoformat(contact["followup"])
-                if contact.get("followup")
-                else date.today()
-            ),
-            key="edit_followup",
-        )
-        edit_type = st.selectbox(
-            t("contact_type"),
-            [t("personal"), t("work")],
-            index=1 if contact.get("contact_type") == "work" else 0,
-            key="edit_contact_type",
-        )
-        database_type = "work" if edit_type == t("work") else "personal"
-
-        edit_vip = st.checkbox(  # تغییر ۳
-            t("vip"),
-            value=bool(contact.get("vip")),
-            key="edit_vip",
-        )
-
-        col1, col2 = st.columns(2)
-        with col1:
-            if st.button(
-                t("save_changes"),
-                use_container_width=True,
-                key="save_edit_contact",
-            ):
-                try:
-                    database.update_contact(
-                        contact_id=contact["id"],
-                        user_id=user["id"],
-                        name=edit_name,
-                        email=edit_email,
-                        phone=edit_phone,
-                        note=edit_note,
-                        followup=edit_followup.isoformat(),
-                        budget=edit_budget,
-                        contact_type=database_type,
-                        vip=1 if edit_vip else 0,
-                        workspace_id=st.session_state.workspace_id,
-                    )
-                    safe_log("مخاطب ویرایش شد", edit_name)
-                    st.success(t("contact_updated"))
-                    st.session_state.editing_contact_id = None
-                    st.rerun()
-                except Exception as e:
-                    logger.log_error(f"Update contact error: {e}")
-                    st.error(tf("edit_failed", error=e))
-
-        with col2:
-            if st.button(
-                t("cancel"),
-                use_container_width=True,
-                key="cancel_edit_contact",
-            ):
-                st.session_state.editing_contact_id = None
-                st.rerun()
-
-
-# =========================================================
-# APP VERSION
-# =========================================================
-
-APP_VERSION = "0.1.1"
 
 
 # =========================================================
@@ -2119,62 +1703,3 @@ APP_VERSION = "0.1.1"
 
 st.divider()
 st.caption(t("footer"))
-def get_finance_transactions(user_id, workspace_id):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    try:
-        cursor.execute(
-            """
-            SELECT
-                t.id,
-                t.transaction_type,
-                t.amount,
-                t.title,
-                c.name AS category,
-                t.description,
-                t.transaction_date
-            FROM finance_transactions t
-            LEFT JOIN finance_categories c ON c.id = t.category_id
-            WHERE t.user_id = ?
-            AND t.workspace_id = ?
-            ORDER BY t.transaction_date DESC, t.id DESC
-            """,
-            (user_id, workspace_id)
-        )
-
-        return cursor.fetchall()
-
-    finally:
-        conn.close()
-
-
-def get_finance_summary(user_id, workspace_id):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    try:
-        cursor.execute(
-            """
-            SELECT transaction_type, COALESCE(SUM(amount), 0) AS total
-            FROM finance_transactions
-            WHERE user_id = ?
-            AND workspace_id = ?
-            GROUP BY transaction_type
-            """,
-            (user_id, workspace_id)
-        )
-
-        totals = {row["transaction_type"]: row["total"] for row in cursor.fetchall()}
-
-        income = totals.get("income", 0)
-        expense = totals.get("expense", 0)
-
-        return {
-            "income": income,
-            "expense": expense,
-            "profit": income - expense
-        }
-
-    finally:
-        conn.close()
