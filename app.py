@@ -20,8 +20,12 @@ import finance_queries
 import logger
 from calendar_service import create_calendar_event
 from google_auth import create_google_flow
-from language import configure_language, t, tf
-from translate import nt, ntf
+from translations import configure_language, t, tf
+from translations import nt, ntf
+#translate
+def pretty(text):
+    # خط تیره رو حذف کن و حرف اول هر کلمه رو بزرگ کن
+    return text.replace("-", " ").title()
 
 
 # =========================================================
