@@ -236,7 +236,7 @@ with language_col:
                 st.image(iran_flag, width=38)
 
         with menu_col:
-            with st.popover("فارسی ▾", use_container_width=True):
+            with st.popover("فارسی ", use_container_width=True):
                 st.markdown("### 🌐 زبان")
                 st.caption("انتخاب زبان")
 
@@ -256,7 +256,7 @@ with language_col:
 
     elif language == "🇺🇸 English":
 
-        with st.popover("🇺🇸 English ▾", use_container_width=True):
+        with st.popover("🇺🇸 English ", use_container_width=True):
             st.markdown("### 🌐 Language")
             st.caption("Choose your language")
 
@@ -276,7 +276,7 @@ with language_col:
 
     else:
 
-        with st.popover("🇪🇸 Español ▾", use_container_width=True):
+        with st.popover("🇪🇸 Español ", use_container_width=True):
             st.markdown("### 🌐 Idioma")
             st.caption("Elige tu idioma")
 
