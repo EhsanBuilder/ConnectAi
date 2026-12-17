@@ -43,7 +43,7 @@ AVATAR_DIR = os.path.join(BASE_DIR, "avatars")
 APP_VERSION = "0.1.1"
 
 st.set_page_config(
-    page_title="ConnectAI",
+    page_title="Custap",
     page_icon=None,
     layout="wide",
 )
@@ -347,9 +347,18 @@ def enable_enter_to_next():
         """,
         height=0,
     )
+def get_contact_display_name(contact):
+    name = (contact["name"] or "").strip()
 
+    if name:
+        return name
 
-enable_enter_to_next()
+    if current_language == "fa":
+        return "مخاطب بدون نام"
+    elif current_language == "es":
+        return "Contacto sin nombre"
+    else:
+        return "Unknown Contact"
 
 
 def load_svg_icon(path, size=20):
@@ -690,6 +699,8 @@ def handle_google_callback():
 
         google_user_data = result.get("user")
 
+        google_user_data = result.get("user")
+
         if not google_user_data:
             st.error(t("user_info_missing"))
             clear_google_state()
@@ -703,6 +714,10 @@ def handle_google_callback():
                 google_user_data["id"]
             )
 
+        # DEBUG
+        st.write("DEBUG USER ID:", google_user_data["id"])
+        st.write("DEBUG WORKSPACE ID:", workspace_id)
+
         credentials_saved = database.save_google_credentials(
             user_id=google_user_data["id"],
             workspace_id=workspace_id,
@@ -713,6 +728,14 @@ def handle_google_callback():
             client_secret=credentials.client_secret,
             scopes=credentials.scopes or [],
         )
+
+        check = database.get_google_credentials(
+            google_user_data["id"],
+            workspace_id
+        )
+
+        st.write("DEBUG CREDENTIALS FOUND:", check is not None)
+
 
         if not credentials_saved:
             st.error(t("google_access_save_failed"))
@@ -1000,7 +1023,10 @@ with st.sidebar:
 # =========================================================
 
 st.title(t("title"))
-st.caption(t("subtitle"))
+st.markdown(
+    f"<p style='margin-inline-start: 2px; color: gray; font-size: 14px;'>{t('subtitle')}</p>",
+    unsafe_allow_html=True,
+)
 
 
 # =========================================================
@@ -1013,6 +1039,7 @@ page = st.session_state.page
 # DASHBOARD
 # ---------------------------------------------------------
 
+
 if page == "dashboard":
     st.subheader(get_greeting(user, current_language))
 
@@ -1020,25 +1047,54 @@ if page == "dashboard":
         user["id"],
         st.session_state.workspace_id,
     )
+
     contacts = database.get_contacts(
         user["id"],
         st.session_state.workspace_id,
     )
 
     if not contacts:
-        st.markdown(f"### {t('empty_title')}")
-        st.write(t("empty_text"))
 
-        if st.button(
-            t("empty_button"),
-            type="primary",
-            use_container_width=True,
-            key="empty_add_contact",
-        ):
-            st.session_state.page = "add_contact"
-            st.rerun()
+        empty_states = {
+            "en": {
+                "title": "Your workspace is ready!",
+                "text": "Start building your customer database by adding your first contact.",
+                "button": "＋ Add Your First Contact",
+            },
+            "fa": {
+                "title": "فضای کاری شما آماده است!",
+                "text": "با افزودن اولین مخاطب، مدیریت مشتریان خود را شروع کنید.",
+                "button": "＋ افزودن اولین مخاطب",
+            },
+            "es": {
+                "title": "¡Tu espacio de trabajo está listo!",
+                "text": "Comienza a crear tu base de clientes agregando tu primer contacto.",
+                "button": "＋ Agregar primer contacto",
+            },
+        }
+
+        empty = empty_states.get(
+            current_language,
+            empty_states["en"],
+        )
+
+        with st.container(border=True):
+            st.markdown(f"### 👋 {empty['title']}")
+            st.write(empty["text"])
+
+            if st.button(
+                empty["button"],
+                type="primary",
+                use_container_width=True,
+                key="empty_add_contact",
+            ):
+                st.session_state.page = "add_contact"
+                st.rerun()
 
         st.divider()
+
+    # ادامه کد قبلی از اینجا
+
 
     c1, c2, c3, c4, c5 = st.columns(5)
 
@@ -1108,7 +1164,7 @@ if page == "dashboard":
 
             with col1:
                 vip = "⭐" if contact["vip"] else ""
-                st.write(f"**{contact['name']}** {vip}")
+                st.write(f"**{get_contact_display_name(contact)}** {vip}")
 
             with col2:
                 st.caption(contact["phone"])
@@ -1154,7 +1210,7 @@ elif page == "contacts":
 
                 with col1:
                     vip = " ⭐" if contact["vip"] else ""
-                    st.subheader(f"{contact['name']}{vip}")
+                    st.subheader(f"{get_contact_display_name(contact)}{vip}")
 
                     if contact["phone"]:
                         st.write(f"📞 {contact['phone']}")
@@ -1460,35 +1516,65 @@ elif page == "contacts":
 # ADD CONTACT
 # ---------------------------------------------------------
 
+
+
 elif page == "add_contact":
     st.header(t("add_contact"))
 
-    with st.form("add_contact_form", clear_on_submit=True):
-        new_name = st.text_input(t("name"))
-        new_email = st.text_input(t("email"))
-        new_phone = st.text_input(t("phone"))
-        new_note = st.text_area(t("note"))
-        new_budget = st.text_input(t("budget"))
-        new_followup = st.date_input(
-            t("followup"),
-            value=date.today() + timedelta(days=1),
-        )
-        new_type = st.selectbox(
-            t("contact_type"),
-            [t("personal"), t("work")],
-        )
-        new_vip = st.checkbox(t("vip"))
+    # Budget state
+    if "budget_input" not in st.session_state:
+        st.session_state.budget_input = 0
 
-        submitted = st.form_submit_button(
-            t("add_contact"),
-            use_container_width=True,
+    def set_budget(amount):
+        st.session_state.budget_input = amount
+
+    # Contact fields
+    new_name = st.text_input(t("name"))
+    new_email = st.text_input(t("email"))
+    new_phone = st.text_input(t("phone"))
+    new_note = st.text_area(t("note"))
+
+    # Budget section
+    budget_col, preset_col = st.columns([8, 1], vertical_alignment="bottom")
+
+    with budget_col:
+        st.number_input(
+            "Budget (USD)",
+            min_value=0,
+            step=100,
+            key="budget_input",
         )
+
+    with preset_col:
+        with st.popover("▾", use_container_width=True):
+            for amount in [100, 500, 1000, 2500, 5000, 10000]:
+                st.button(
+                    f"${amount:,}",
+                    key=f"budget_preset_{amount}",
+                    on_click=set_budget,
+                    args=(amount,),
+                    use_container_width=True,
+                )
+
+    new_followup = st.date_input(
+        t("followup"),
+        value=date.today() + timedelta(days=1),
+    )
+
+    new_type = st.selectbox(
+        t("contact_type"),
+        ["Lead", "Prospect", "Customer", "Partner", "Supplier", "Investor", "Personal", "Other"],
+        index=0,
+        format_func=lambda x: t(x.lower()),
+    )
+
+    new_vip = st.checkbox(t("vip"))
+
+    submitted = st.button(t("add_contact"), use_container_width=True)
 
     if submitted:
-        database_new_type = "work" if new_type == t("work") else "personal"
-
-        if not new_name.strip():
-            st.warning(t("add_contact_name_required"))
+        if not new_email.strip() and not new_phone.strip():
+            st.warning("Please enter at least a phone number or email.")
         else:
             try:
                 database.add_contact(
@@ -1498,14 +1584,17 @@ elif page == "add_contact":
                     phone=new_phone.strip(),
                     note=new_note.strip(),
                     followup=new_followup.isoformat(),
-                    budget=new_budget.strip(),
-                    contact_type=database_new_type,
                     vip=1 if new_vip else 0,
                     workspace_id=st.session_state.workspace_id,
+                    budget=st.session_state.budget_input,
+                    contact_type=new_type,
                 )
+
                 safe_log("مخاطب اضافه شد", new_name.strip())
                 st.session_state.contact_added_ok = True
+                st.session_state.budget_input = 0
                 st.rerun()
+
             except Exception as e:
                 logger.log_error(f"Add contact error: {e}")
                 st.error(tf("add_contact_failed", error=e))
@@ -1513,44 +1602,53 @@ elif page == "add_contact":
     if st.session_state.pop("contact_added_ok", False):
         st.success(nt("contact_added"))
 
-
-# ---------------------------------------------------------
-# ACTIVITY
-# ---------------------------------------------------------
-
 elif page == "activity":
-    st.header(t("activity"))
+    is_fa = st.session_state.language == "🇮🇷 فارسی"
+    is_en = st.session_state.language == "🇺🇸 English"
 
-    try:
-        activities = database.get_activity_logs(
-            user["id"],
-            st.session_state.workspace_id,
-        )
+    english_actions = {
+        "مخاطب حذف شد": "Contact deleted",
+        "جلسه ساخته شد": "Meeting created",
+        "مخاطب ویرایش شد": "Contact updated",
+        "مخاطب اضافه شد": "Contact added",
+    }
 
-        if not activities:
-            st.info(t("no_activity"))
-        else:
-            for activity in activities:
-                with st.container(border=True):
-                    st.write(f"📌 {activity.get('action', '')}")
+    st.title("فعالیت‌ها" if is_fa else "Activity")
 
-                    if activity.get("details"):
-                        st.caption(activity["details"])
+    logs = database.get_activity_logs(
+        user["id"],
+        st.session_state.workspace_id,
+    )
 
-                    if activity.get("created_at"):
-                        raw = activity["created_at"]
-                        try:
-                            dt = datetime.fromisoformat(raw)
-                            shown = dt.strftime("%Y/%m/%d - %H:%M")
-                        except (ValueError, TypeError):
-                            shown = raw
-                        st.caption(f"🕒 {shown}")
+    if not logs:
+        st.info("هنوز فعالیتی ثبت نشده است." if is_fa else "No activity yet.")
+    else:
+        for log in logs:
+            action = log["action"]
 
-    except Exception as e:
-        logger.log_error(f"Activity page error: {e}")
-        st.error(tf("activity_error", error=e))
+            if is_en:
+                if action.endswith("ثبت شد"):
+                    if "هزینه" in action or "Expense" in action or "Gasto" in action:
+                        action = "Expense recorded"
+                    elif "درآمد" in action or "Income" in action or "Ingreso" in action:
+                        action = "Income recorded"
+                else:
+                    action = english_actions.get(action, action)
 
+            st.write(f"**{action}**")
+            if log["details"]:
+                st.write(log["details"])
+            from datetime import datetime
 
+            try:
+                when = datetime.fromisoformat(str(log["created_at"]))
+                if is_fa:
+                    st.caption(when.strftime("%Y/%m/%d - %H:%M"))
+                else:
+                    st.caption(when.strftime("%b %d, %Y - %H:%M"))
+            except ValueError:
+                st.caption(str(log["created_at"]))
+            st.divider()
 # ---------------------------------------------------------
 # FINANCE
 # ---------------------------------------------------------
@@ -1574,7 +1672,6 @@ elif page == "finance":
 
     action = st.session_state.get("finance_action", "report")
 
-    # ---------- فرم ثبت درآمد / هزینه ----------
     if action in ("income", "expense"):
         is_income = action == "income"
         label = nt("income") if is_income else nt("expense")
@@ -1591,8 +1688,10 @@ elif page == "finance":
             category = st.text_input(nt("category"))
             transaction_date = st.date_input(nt("date"))
             description = st.text_area(nt("description_optional"))
+
             submit = st.form_submit_button(
-                ntf("register_label", label=label)
+                ntf("register_label", label=label),
+                use_container_width=True,
             )
 
         if submit:
@@ -1632,22 +1731,26 @@ elif page == "finance":
                     logger.log_error(f"Finance save error: {e}")
                     st.error(ntf("save_failed", error=e))
 
-    # ---------- گزارش مالی ----------
     elif action == "report":
         st.subheader(nt("finance_report"))
 
-        summary = finance_queries.get_finance_summary(
-            user["id"],
-            st.session_state.workspace_id,
-        )
+        try:
+            summary = finance_queries.get_finance_summary(
+                user["id"],
+                st.session_state.workspace_id,
+            )
 
-        r1, r2, r3 = st.columns(3)
-        r1.metric(nt("total_income"), f"{summary['income']:,}")
-        r2.metric(nt("total_expense"), f"{summary['expense']:,}")
-        r3.metric(nt("profit"), f"{summary['profit']:,}")
+            r1, r2, r3 = st.columns(3)
+            r1.metric(nt("total_income"), f"{summary['income']:,}")
+            r2.metric(nt("total_expense"), f"{summary['expense']:,}")
+            r3.metric(nt("profit"), f"{summary['profit']:,}")
+
+        except Exception as e:
+            logger.log_error(f"Finance report error: {e}")
+            st.error(nt("finance_error"))
 
 
-# ---------------------------------------------------------
+# --------------------- ------------------------------------
 # SETTINGS
 # ---------------------------------------------------------
 
@@ -1668,42 +1771,46 @@ elif page == "settings":
             avatar_id = f"{uploaded_avatar.name}-{uploaded_avatar.size}"
 
             if st.session_state.get("last_avatar") != avatar_id:
-                avatar_path = os.path.join(AVATAR_DIR, f"user_{user['id']}.png")
+                try:
+                    avatar_path = os.path.join(
+                        AVATAR_DIR,
+                        f"user_{user['id']}.png",
+                    )
 
-                image = Image.open(uploaded_avatar)
-                image = ImageOps.exif_transpose(image).convert("RGBA")
+                    image = Image.open(uploaded_avatar)
+                    image = ImageOps.exif_transpose(image).convert("RGBA")
 
-                SIZE = 512
-                image = ImageOps.fit(image, (SIZE, SIZE), Image.LANCZOS)
+                    SIZE = 512
+                    image = ImageOps.fit(
+                        image,
+                        (SIZE, SIZE),
+                        Image.LANCZOS,
+                    )
 
-                # دایره رو ۴ برابر بزرگ‌تر می‌کشیم و کوچیک می‌کنیم تا لبه‌ش صاف بشه
-                mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
-                ImageDraw.Draw(mask).ellipse(
-                    (0, 0, SIZE * 4, SIZE * 4), fill=255
-                )
-                mask = mask.resize((SIZE, SIZE), Image.LANCZOS)
-                image.putalpha(mask)
+                    mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
+                    ImageDraw.Draw(mask).ellipse(
+                        (0, 0, SIZE * 4, SIZE * 4),
+                        fill=255,
+                    )
+                    mask = mask.resize((SIZE, SIZE), Image.LANCZOS)
+                    image.putalpha(mask)
 
-                image.save(avatar_path)
+                    image.save(avatar_path)
 
-                database.update_user_avatar(user["id"], avatar_path)
-                user["avatar"] = avatar_path
-                st.session_state.user = user
-                save_session(user)
+                    database.update_user_avatar(user["id"], avatar_path)
+                    user["avatar"] = avatar_path
+                    st.session_state.user = user
+                    save_session(user)
 
-                st.session_state.last_avatar = avatar_id
-                st.rerun()
+                    st.session_state.last_avatar = avatar_id
+                    st.rerun()
+
+                except Exception as e:
+                    logger.log_error(f"Avatar update error: {e}")
+                    st.error(tf("avatar_update_failed", error=e))
 
     with col2:
         st.subheader(t("account_info"))
         st.write(f"**{t('name')}:** {user.get('name', '')}")
         st.write(f"**{t('email')}:** {user.get('email', '')}")
         st.write(f"**{t('plan')}:** {user.get('plan', 'free')}")
-
-
-# =========================================================
-# FOOTER
-# =========================================================
-
-st.divider()
-st.caption(t("footer"))
